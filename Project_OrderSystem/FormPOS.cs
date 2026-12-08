@@ -322,6 +322,38 @@ namespace Project_OrderSystem
         //事件 >> 取消訂單
         private void ibtnCancel_Click(object sender, EventArgs e)
         {
+            //防呆1 >> 沒有選取任何訂單(例如列表為空)就不執行
+            if (dgvOrders.CurrentRow == null)
+            {
+                MessageBox.Show("請先在左側列表選擇要取消的訂單");
+                return;
+            }
+
+            ///以畫面上目前選取的那一列為準,重新取回訂單資訊
+            ///(剛進入頁面時第一列看起來已選取,但 SelectionChanged 尚未觸發,selID 仍是 0)
+            selID = (int)dgvOrders.CurrentRow.Cells["訂單編號"].Value;
+            orderTotal = (int)dgvOrders.CurrentRow.Cells["訂單總價"].Value;
+            orderStatus = dgvOrders.CurrentRow.Cells["處理狀態"].Value.ToString();
+
+            //防呆2 >> 已取餐或已取消的訂單不能再取消
+            if (orderStatus == "已取餐" || orderStatus == "已取消")
+            {
+                MessageBox.Show($"訂單 {selID} 目前狀態為「{orderStatus}」,無法取消");
+                return;
+            }
+
+            //防呆3 >> 取消前再確認一次,避免誤按
+            DialogResult confirm = MessageBox.Show(
+                $"確定要取消訂單 {selID} 嗎?\n訂單金額:{orderTotal}元\n目前狀態:{orderStatus}\n\n取消後無法復原。",
+                "取消訂單確認",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);//預設停在「否」,避免連按 Enter 誤取消
+            if (confirm != DialogResult.Yes)
+            {
+                return;
+            }
+
             ///連線至資料庫
             SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
             con.Open();
