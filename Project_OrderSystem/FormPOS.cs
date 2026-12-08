@@ -80,6 +80,18 @@ namespace Project_OrderSystem
             dgvOrders.SelectionMode = DataGridViewSelectionMode.FullRowSelect;   // 選取整列
             dgvOrders.RowHeadersVisible = false;
             dgvOrders.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            dgvOrders.MultiSelect = false;                 // 一次只能選一筆訂單
+
+            // ── 兩個 DataGridView 都只供檢視,禁止在表格上修改/新增/刪除 ──
+            ///(訂單操作一律透過下方按鈕,避免改到畫面上的訂單編號而取消到錯誤的訂單)
+            foreach (DataGridView dgv in new DataGridView[] { dgvOrders, dgvOrderDetails })
+            {
+                dgv.ReadOnly = true;                       // 不能編輯儲存格
+                dgv.AllowUserToAddRows = false;            // 不顯示最下方的空白新增列
+                dgv.AllowUserToDeleteRows = false;         // 按 Delete 鍵不會刪除列
+                dgv.AllowUserToResizeRows = false;         // 不能拖曳改變列高
+                dgv.EditMode = DataGridViewEditMode.EditProgrammatically; // 點兩下也不會進入編輯
+            }
 
             // 右半訂單資訊 Panel
             panelOrderDetail.BackColor = Color.White;
