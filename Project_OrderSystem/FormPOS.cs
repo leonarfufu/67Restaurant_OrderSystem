@@ -157,10 +157,25 @@ namespace Project_OrderSystem
         //事件 >> 搜尋訂單
         private void ibtnSearch_Click(object sender, EventArgs e)
         {
-            ///最開頭先驗證日期欄位
-            if (dtpStart.Value.Date >= dtpEnd.Value.Date)
+            /*搜尋規則
+              1. 有填訂單ID >> 只用ID查(訂單編號唯一,不受日期/狀態限制)
+              2. 沒填ID    >> 用日期區間(含起訖當天) + 狀態查詢 */
+
+            //先驗證輸入,驗證失敗就不執行SQL
+            string inputID = txtSearchBar.Text.Trim();//去除前後空白
+            int searchOrderID = 0;
+            bool isSearchByID = (inputID != "");
+            if (isSearchByID)
             {
-                MessageBox.Show("起始日期不能晚於或等於結束日期");
+                if (!Int32.TryParse(inputID, out searchOrderID))
+                {
+                    MessageBox.Show("訂單ID只能輸入數字");
+                    return;   // 直接跳出,不執行查詢
+                }
+            }
+            else if (dtpStart.Value.Date > dtpEnd.Value.Date)
+            {
+                MessageBox.Show("起始日期不能晚於結束日期");
                 return;   // 直接跳出
             }
 
@@ -171,8 +186,8 @@ namespace Project_OrderSystem
 
             //組合SQL語法      ID搜尋/處理狀態搜尋/時間區段搜尋
             string strSQL = @"SELECT orderID 訂單編號,totalPrice 訂單總價, FORMAT(orderTime,'yyyy/MM/dd HH:mm') 訂購時間,
-                CASE orderStatus 
-                WHEN 0 THEN '審核中' 
+                CASE orderStatus
+                WHEN 0 THEN '審核中'
                 WHEN 1 THEN '製作中'
                 WHEN 2 THEN '待取餐'
                 WHEN 3 THEN '已取餐'
@@ -180,55 +195,35 @@ namespace Project_OrderSystem
                 END 處理狀態
             FROM orders ";
 
-            ///判斷要接上去的選擇條件之SQL語法
+            ///判斷要接上去的選擇條件之SQL語法,並同時加入對應參數
             string whereClause = "WHERE 1 = 1";//後面可以無腦加上AND條件
-            if (txtSearchBar.Text != "") 
+            SqlDataAdapter sd = new SqlDataAdapter("", con);
+
+            if (isSearchByID)  //若ID有填 >> 只用ID查
             {
                 whereClause += " AND orderID = @SearchID";
+                sd.SelectCommand.Parameters.AddWithValue("@SearchID", searchOrderID);
             }
-
-            if (cboxStatus.SelectedIndex > 0)
+            else
             {
-                whereClause += " AND orderStatus = @SearchStatus";
-            }
-
-            if ( dtpStart.Value < dtpEnd.Value)
-            {
-                whereClause += " AND orderTime BETWEEN @SearchDateStart AND @SearchDateEnd";
-            }
-            ///strSQL接上WHERE條件
-            strSQL += (whereClause + ";");
-
-            //執行查詢
-            SqlDataAdapter sd = new SqlDataAdapter(strSQL,con);
-            if (txtSearchBar.Text != "")  //若ID有填
-            {
-                int inputOrderID = 0;
-                bool isTrans = Int32.TryParse(txtSearchBar.Text, out inputOrderID);
-                if (isTrans)
-                {
-                    sd.SelectCommand.Parameters.AddWithValue("@SearchID", inputOrderID);
-                }
-                else 
-                {
-                    MessageBox.Show("輸入ID格式不正確");
-                }
-            }
-
-            if (cboxStatus.SelectedIndex > 0)  //狀態有選
-            {
-                string selectedStatus = cboxStatus.SelectedItem.ToString();
-                if (cboxStatus.SelectedItem.ToString() != "全部") 
-                {
-                    sd.SelectCommand.Parameters.AddWithValue("@SearchStatus", statusMap[selectedStatus] );
-                }
-                
-            }
-            if (dtpStart.Value < dtpEnd.Value)
-            {
+                ///日期區間:起始日 00:00 <= orderTime < 結束日隔天 00:00 (包含結束日整天)
+                whereClause += " AND orderTime >= @SearchDateStart AND orderTime < @SearchDateEnd";
                 sd.SelectCommand.Parameters.AddWithValue("@SearchDateStart", dtpStart.Value.Date);
-                sd.SelectCommand.Parameters.AddWithValue("@SearchDateEnd", dtpEnd.Value.Date.AddDays(1).AddSeconds(-1));// AddDays(1).AddSeconds(-1) 讓結束日期包含當天最後一秒
+                sd.SelectCommand.Parameters.AddWithValue("@SearchDateEnd", dtpEnd.Value.Date.AddDays(1));
+
+                ///狀態有選(第0項為"全部",不加條件)
+                if (cboxStatus.SelectedIndex > 0)
+                {
+                    string selectedStatus = cboxStatus.SelectedItem.ToString();
+                    whereClause += " AND orderStatus = @SearchStatus";
+                    sd.SelectCommand.Parameters.AddWithValue("@SearchStatus", statusMap[selectedStatus]);
+                }
             }
+
+            ///strSQL接上WHERE條件與排序,再交給 SelectCommand 執行
+            strSQL += whereClause + " ORDER BY orderTime DESC;";
+            sd.SelectCommand.CommandText = strSQL;
+
             //查詢結果綁定dgvOrders
             DataTable dt = new DataTable();
             sd.Fill(dt);
