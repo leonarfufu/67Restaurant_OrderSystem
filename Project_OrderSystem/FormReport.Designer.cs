@@ -74,6 +74,7 @@
             this.btnDaily.TabIndex = 1;
             this.btnDaily.Text = "日報";
             this.btnDaily.UseVisualStyleBackColor = true;
+            this.btnDaily.Click += new System.EventHandler(this.btnDaily_Click);
             // 
             // btnWeekly
             // 
@@ -85,6 +86,7 @@
             this.btnWeekly.TabIndex = 1;
             this.btnWeekly.Text = "周報";
             this.btnWeekly.UseVisualStyleBackColor = true;
+            this.btnWeekly.Click += new System.EventHandler(this.btnWeekly_Click);
             // 
             // btnMonthly
             // 
@@ -96,6 +98,7 @@
             this.btnMonthly.TabIndex = 1;
             this.btnMonthly.Text = "月報";
             this.btnMonthly.UseVisualStyleBackColor = true;
+            this.btnMonthly.Click += new System.EventHandler(this.btnMonthly_Click);
             // 
             // btnSeasonly
             // 
@@ -107,6 +110,7 @@
             this.btnSeasonly.TabIndex = 1;
             this.btnSeasonly.Text = "季報";
             this.btnSeasonly.UseVisualStyleBackColor = true;
+            this.btnSeasonly.Click += new System.EventHandler(this.btnSeasonly_Click);
             // 
             // btnQuery
             // 
@@ -118,6 +122,7 @@
             this.btnQuery.TabIndex = 1;
             this.btnQuery.Text = "查詢";
             this.btnQuery.UseVisualStyleBackColor = true;
+            this.btnQuery.Click += new System.EventHandler(this.btnQuery_Click);
             // 
             // dateTimePicker1
             // 
@@ -252,6 +257,7 @@
             this.Margin = new System.Windows.Forms.Padding(1, 2, 1, 2);
             this.Name = "FormReport";
             this.Text = "報表統計";
+            this.Load += new System.EventHandler(this.FormReport_Load);
             this.panelQuery.ResumeLayout(false);
             this.panelQuery.PerformLayout();
             this.panelSummary.ResumeLayout(false);
