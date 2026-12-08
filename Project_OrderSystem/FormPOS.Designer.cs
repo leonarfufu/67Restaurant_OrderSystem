@@ -141,6 +141,7 @@
             this.ibtnReport.Text = "報表統計";
             this.ibtnReport.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             this.ibtnReport.UseVisualStyleBackColor = true;
+            this.ibtnReport.Click += new System.EventHandler(this.ibtnReport_Click);
             // 
             // panelQuery
             // 

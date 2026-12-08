@@ -543,6 +543,13 @@ namespace Project_OrderSystem
             }
         }
 
+        //事件 >> 開啟報表統計頁面
+        private void ibtnReport_Click(object sender, EventArgs e)
+        {
+            FormReport formReport = new FormReport();
+            formReport.ShowDialog();
+        }
+
         private void iconButton1_Click(object sender, EventArgs e)
         {
             this.Close();
