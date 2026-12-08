@@ -470,7 +470,17 @@ namespace Project_OrderSystem
             SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
             con.Open();
 
-            string strSQL = @"SELECT products.productName 品項, orderDetails.quantity 數量, orderDetails.customizeDetail 客製 ,orderDetails.subTotal 小計 FROM  orderDetails JOIN products ON orderDetails.productID = products.productID WHERE orderDetails.orderID = @SearchID";
+            ///客製欄位存的是飯量列舉值(RiceAmount),轉成文字顯示;NULL 代表無客製(單點/小菜)
+            string strSQL = @"SELECT products.productName 品項, orderDetails.quantity 數量,
+                CASE orderDetails.customizeDetail
+                    WHEN 1 THEN '正常'
+                    WHEN 2 THEN '少飯'
+                    WHEN 3 THEN '無飯'
+                    ELSE '-'
+                END 客製,
+                orderDetails.subTotal 小計
+            FROM orderDetails JOIN products ON orderDetails.productID = products.productID
+            WHERE orderDetails.orderID = @SearchID";
             SqlDataAdapter sd = new SqlDataAdapter(strSQL, con);
             sd.SelectCommand.Parameters.AddWithValue("@SearchID", inputOrderID);
             DataTable dt = new DataTable();
