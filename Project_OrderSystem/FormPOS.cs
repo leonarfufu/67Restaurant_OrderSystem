@@ -22,6 +22,13 @@ namespace Project_OrderSystem
         int orderTotal = 0; //訂單總價
         string orderStatus = ""; //訂單狀態
 
+        //目前訂單列表的查詢條件 >> 推進狀態/取消後,用同樣條件重新查詢
+        bool queryByID = false;              //true:用訂單ID查;false:用日期區間+狀態查
+        int queryOrderID = 0;                //查詢的訂單ID
+        DateTime queryStart = DateTime.Today;//查詢起始日(含)
+        DateTime queryEnd = DateTime.Today;  //查詢結束日(含)
+        int? queryStatus = null;             //查詢的處理狀態,null 代表全部
+
         //comboBox選擇項目對應整數 >> Dictionary
         Dictionary<string,int> statusMap = new Dictionary<string, int> 
         {
@@ -162,7 +169,9 @@ namespace Project_OrderSystem
             scsb.IntegratedSecurity = true;
 
 
-            loadOrders();//加載出 orders 表內容
+            //預設列出今天的全部訂單(查詢條件的預設值即為今天、全部狀態)
+            loadOrders();
+            selectFirstOrder();
         }
 
 
@@ -191,79 +200,28 @@ namespace Project_OrderSystem
                 return;   // 直接跳出
             }
 
-            //連線至指定資料庫
-            GlobalVariable.strDBConnectionString = scsb.ConnectionString.ToString();
-            SqlConnection con  = new SqlConnection(GlobalVariable.strDBConnectionString);
-            con.Open();
-
-            //組合SQL語法      ID搜尋/處理狀態搜尋/時間區段搜尋
-            string strSQL = @"SELECT orderID 訂單編號,totalPrice 訂單總價, FORMAT(orderTime,'yyyy/MM/dd HH:mm') 訂購時間,
-                CASE orderStatus
-                WHEN 0 THEN '審核中'
-                WHEN 1 THEN '製作中'
-                WHEN 2 THEN '待取餐'
-                WHEN 3 THEN '已取餐'
-                WHEN 10 THEN '已取消'
-                END 處理狀態
-            FROM orders ";
-
-            ///判斷要接上去的選擇條件之SQL語法,並同時加入對應參數
-            string whereClause = "WHERE 1 = 1";//後面可以無腦加上AND條件
-            SqlDataAdapter sd = new SqlDataAdapter("", con);
-
-            if (isSearchByID)  //若ID有填 >> 只用ID查
+            //驗證通過 >> 把畫面上的條件存成「目前查詢條件」
+            queryByID = isSearchByID;
+            queryOrderID = searchOrderID;
+            queryStart = dtpStart.Value.Date;
+            queryEnd = dtpEnd.Value.Date;
+            ///狀態有選(第0項為"全部" >> null 代表不加條件)
+            queryStatus = null;
+            if (cboxStatus.SelectedIndex > 0)
             {
-                whereClause += " AND orderID = @SearchID";
-                sd.SelectCommand.Parameters.AddWithValue("@SearchID", searchOrderID);
-            }
-            else
-            {
-                ///日期區間:起始日 00:00 <= orderTime < 結束日隔天 00:00 (包含結束日整天)
-                whereClause += " AND orderTime >= @SearchDateStart AND orderTime < @SearchDateEnd";
-                sd.SelectCommand.Parameters.AddWithValue("@SearchDateStart", dtpStart.Value.Date);
-                sd.SelectCommand.Parameters.AddWithValue("@SearchDateEnd", dtpEnd.Value.Date.AddDays(1));
-
-                ///狀態有選(第0項為"全部",不加條件)
-                if (cboxStatus.SelectedIndex > 0)
-                {
-                    string selectedStatus = cboxStatus.SelectedItem.ToString();
-                    whereClause += " AND orderStatus = @SearchStatus";
-                    sd.SelectCommand.Parameters.AddWithValue("@SearchStatus", statusMap[selectedStatus]);
-                }
+                queryStatus = statusMap[cboxStatus.SelectedItem.ToString()];
             }
 
-            ///strSQL接上WHERE條件與排序,再交給 SelectCommand 執行
-            strSQL += whereClause + " ORDER BY orderTime DESC;";
-            sd.SelectCommand.CommandText = strSQL;
-
-            //查詢結果綁定dgvOrders
-            DataTable dt = new DataTable();
-            sd.Fill(dt);
-            dgvOrders.DataSource = dt;
-
-            //關閉連線
-            con.Close();            
+            //依目前查詢條件讀取訂單,並預設選取第一筆
+            loadOrders();
+            selectFirstOrder();
         }
 
         //事件 >> 點擊dataGridViewOrders資料後顯示在dataGridViewOrderDetails
         private void dgvOrders_SelectionChanged(object sender, EventArgs e)
         {
-            /*loadOrderDetail 依賴 SelectionChanged 取得的ID去做查詢*/
-            //選取 order 當前列的對應值、訂單金額、訂單狀態
-            if (dgvOrders.CurrentRow == null)
-            {
-                //若不是選取狀態，就跳出方法
-                return;
-            } 
-            else 
-            {
-                //從 orders 中取值出來
-                selID = (int)dgvOrders.CurrentRow.Cells["訂單編號"].Value;
-                orderTotal = (int)dgvOrders.CurrentRow.Cells["訂單總價"].Value;
-                orderStatus = dgvOrders.CurrentRow.Cells["處理狀態"].Value.ToString();
-            }
-            //帶出 orderDetails的值
-            loadOrderDetails(selID);
+            //從目前選取列取回訂單編號、金額、狀態,並帶出明細
+            showCurrentOrder();
         }
 
       
@@ -306,27 +264,8 @@ namespace Project_OrderSystem
             cmd.ExecuteNonQuery();
             con.Close();
 
-            //重新刷新 orders 表
-            int keepOnSelectID = selID;
-            loadOrders();
-
-            //保持選取selID對應列
-            for (int i = 0; i < dgvOrders.Rows.Count; i++)
-            {
-                if (dgvOrders.Rows[i].Cells["訂單編號"].Value != null && (int)dgvOrders.Rows[i].Cells["訂單編號"].Value == keepOnSelectID)
-                {
-                    //找到了對應列後,選中這一列
-                    dgvOrders.Rows[i].Selected = true;
-                    dgvOrders.CurrentCell = dgvOrders.Rows[i].Cells[0];
-                    break; //找到就停,不用繼續找
-                }
-            }
-
-            //重新取回keepOnSelectID
-            selID = keepOnSelectID;
-            orderStatus = dgvOrders.CurrentRow.Cells["處理狀態"].Value.ToString();
-            orderTotal = (int)dgvOrders.CurrentRow.Cells["訂單總價"].Value;
-            loadOrderDetails(keepOnSelectID);
+            //用目前查詢條件重新讀取列表,並選回剛才操作的訂單
+            refreshOrdersAndReselect(selID);
         }
               
 
@@ -342,7 +281,6 @@ namespace Project_OrderSystem
             }
 
             ///以畫面上目前選取的那一列為準,重新取回訂單資訊
-            ///(剛進入頁面時第一列看起來已選取,但 SelectionChanged 尚未觸發,selID 仍是 0)
             selID = (int)dgvOrders.CurrentRow.Cells["訂單編號"].Value;
             orderTotal = (int)dgvOrders.CurrentRow.Cells["訂單總價"].Value;
             orderStatus = dgvOrders.CurrentRow.Cells["處理狀態"].Value.ToString();
@@ -380,31 +318,11 @@ namespace Project_OrderSystem
             cmd.ExecuteNonQuery();
             con.Close();
 
-            //重新刷新 orders 表
-            int keepOnSelectID = selID;
-            loadOrders();
-
-            //保持選取selID對應列
-            for (int i = 0; i < dgvOrders.Rows.Count; i++)
-            {
-                if (dgvOrders.Rows[i].Cells["訂單編號"].Value != null && (int)dgvOrders.Rows[i].Cells["訂單編號"].Value == keepOnSelectID)
-                {
-                    //找到了對應列後,選中這一列
-                    dgvOrders.Rows[i].Selected = true;
-                    dgvOrders.CurrentCell = dgvOrders.Rows[i].Cells[0];
-                    break; //找到就停,不用繼續找
-                }
-            }
-
-            //重新取回keepOnSelectID
-            selID = keepOnSelectID;
-            orderStatus = dgvOrders.CurrentRow.Cells["處理狀態"].Value.ToString();
-            orderTotal = (int)dgvOrders.CurrentRow.Cells["訂單總價"].Value;
-            //刷新 orderDetails 
-            loadOrderDetails(keepOnSelectID);
+            //用目前查詢條件重新讀取列表,並選回剛才操作的訂單
+            refreshOrdersAndReselect(selID);
         }
 
-        //方法 >> 讀取orders
+        //方法 >> 依「目前查詢條件」讀取orders
         void loadOrders()
         {
             //先解除 Selection_Changed 的事件綁定
@@ -415,18 +333,44 @@ namespace Project_OrderSystem
             SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
             con.Open();
 
-            ///下SQL指令
-            string strSQL = @"SELECT orderID 訂單編號,totalPrice 訂單總價, FORMAT(orderTime,'yyyy/MM/dd HH:mm') 訂購時間, 
-            CASE orderStatus 
-                WHEN 0 THEN '審核中' 
+            ///下SQL指令      ID搜尋/處理狀態搜尋/時間區段搜尋
+            string strSQL = @"SELECT orderID 訂單編號,totalPrice 訂單總價, FORMAT(orderTime,'yyyy/MM/dd HH:mm') 訂購時間,
+            CASE orderStatus
+                WHEN 0 THEN '審核中'
                 WHEN 1 THEN '製作中'
                 WHEN 2 THEN '待取餐'
                 WHEN 3 THEN '已取餐'
                 WHEN 10 THEN '已取消'
-            END 處理狀態 
-            FROM orders
-            WHERE CAST(orderTime AS DATE) = CAST(GETDATE() AS DATE)";
-            SqlDataAdapter sd = new SqlDataAdapter(strSQL, con);
+            END 處理狀態
+            FROM orders ";
+
+            ///依查詢條件接上WHERE語法,並同時加入對應參數
+            string whereClause = "WHERE 1 = 1";//後面可以無腦加上AND條件
+            SqlDataAdapter sd = new SqlDataAdapter("", con);
+
+            if (queryByID)  //用ID查 >> 只用ID
+            {
+                whereClause += " AND orderID = @SearchID";
+                sd.SelectCommand.Parameters.AddWithValue("@SearchID", queryOrderID);
+            }
+            else
+            {
+                ///日期區間:起始日 00:00 <= orderTime < 結束日隔天 00:00 (包含結束日整天)
+                whereClause += " AND orderTime >= @SearchDateStart AND orderTime < @SearchDateEnd";
+                sd.SelectCommand.Parameters.AddWithValue("@SearchDateStart", queryStart);
+                sd.SelectCommand.Parameters.AddWithValue("@SearchDateEnd", queryEnd.AddDays(1));
+
+                ///有指定狀態才加條件
+                if (queryStatus != null)
+                {
+                    whereClause += " AND orderStatus = @SearchStatus";
+                    sd.SelectCommand.Parameters.AddWithValue("@SearchStatus", queryStatus.Value);
+                }
+            }
+
+            ///strSQL接上WHERE條件與排序(新訂單在上),再交給 SelectCommand 執行
+            sd.SelectCommand.CommandText = strSQL + whereClause + " ORDER BY orderTime DESC;";
+
             DataTable dt = new DataTable();
             sd.Fill(dt);
             dgvOrders.DataSource = dt; //此時不會觸發 Selection_Changed 事件
@@ -434,6 +378,86 @@ namespace Project_OrderSystem
 
             //再掛回
             dgvOrders.SelectionChanged += dgvOrders_SelectionChanged;
+        }
+
+        //方法 >> 選取列表第一筆訂單並顯示明細(列表為空則清空明細)
+        void selectFirstOrder()
+        {
+            if (dgvOrders.Rows.Count > 0)
+            {
+                selectOrderRow(dgvOrders.Rows[0]);
+            }
+            else
+            {
+                clearOrderSelection();
+            }
+        }
+
+        //方法 >> 推進狀態/取消後:用目前查詢條件重新讀取,並選回原本那筆訂單
+        void refreshOrdersAndReselect(int keepOnSelectID)
+        {
+            loadOrders();
+
+            //找出原本那筆訂單所在的列
+            foreach (DataGridViewRow row in dgvOrders.Rows)
+            {
+                if ((int)row.Cells["訂單編號"].Value == keepOnSelectID)
+                {
+                    selectOrderRow(row);
+                    return; //找到就選取並結束
+                }
+            }
+
+            //找不到 >> 該訂單已不符合目前查詢條件(例如依狀態篩選時被推進到下一階段)
+            clearOrderSelection();
+        }
+
+        //方法 >> 選取指定列,並顯示該筆訂單的明細
+        void selectOrderRow(DataGridViewRow row)
+        {
+            ///選取時先解除事件,避免 SelectionChanged 重複讀取明細
+            dgvOrders.SelectionChanged -= dgvOrders_SelectionChanged;
+            dgvOrders.CurrentCell = row.Cells[0];
+            row.Selected = true;
+            dgvOrders.SelectionChanged += dgvOrders_SelectionChanged;
+
+            showCurrentOrder();
+        }
+
+        //方法 >> 取消列表選取,並清空右側訂單資訊、停用操作按鈕
+        void clearOrderSelection()
+        {
+            dgvOrders.SelectionChanged -= dgvOrders_SelectionChanged;
+            dgvOrders.CurrentCell = null;
+            dgvOrders.ClearSelection();
+            dgvOrders.SelectionChanged += dgvOrders_SelectionChanged;
+
+            ///清空目前訂單資訊
+            selID = 0;
+            orderTotal = 0;
+            orderStatus = "";
+            dgvOrderDetails.DataSource = null;
+            lblOrderID.Text = "訂單編號 :";
+            lblOrderTotal.Text = "訂單總價 :";
+            lblOrderStatus.Text = "處理狀態 :";
+
+            ///沒有選取訂單 >> 不能推進或取消
+            ibtnNextStatus.Text = "推進狀態";
+            ibtnNextStatus.Enabled = false;
+            ibtnCancel.Enabled = false;
+        }
+
+        //方法 >> 從目前選取列取回訂單資訊,並帶出明細
+        void showCurrentOrder()
+        {
+            if (dgvOrders.CurrentRow == null)
+            {
+                return; //沒有選取任何列
+            }
+            selID = (int)dgvOrders.CurrentRow.Cells["訂單編號"].Value;
+            orderTotal = (int)dgvOrders.CurrentRow.Cells["訂單總價"].Value;
+            orderStatus = dgvOrders.CurrentRow.Cells["處理狀態"].Value.ToString();
+            loadOrderDetails(selID);
         }
 
 
