@@ -20,7 +20,6 @@ namespace Project_OrderSystem
         string productName = "";
         int productPrice = 0;
         int productClass = 0;
-        string imageDir = GlobalVariable.imageDir;
         Image productImage;
 
 
@@ -86,59 +85,73 @@ namespace Project_OrderSystem
             scsb.IntegratedSecurity = true;
             GlobalVariable.strDBConnectionString = scsb.ConnectionString.ToString();
 
-            //連進指定DB
-            SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
-            con.Open();
-
-            //下SQL指令查詢
-            string strSQL = "SELECT productName,unitPrice,classID,imageName FROM products WHERE productID = @searchID";
-            SqlCommand cmd = new SqlCommand(strSQL, con);
-            cmd.Parameters.AddWithValue("@searchID", productID);
-            SqlDataReader reader = cmd.ExecuteReader();
-
-            //讀取資料
-            if (reader.Read())
+            //連進指定DB,依ID查詢商品
+            bool isFound = false;//是否有查到這個商品
+            try
             {
-                productName = reader[0].ToString();
-                productPrice = Convert.ToInt32(reader[1]);
-                productClass = Convert.ToInt32(reader[2]);
-                imageDir += $"\\{reader[3]}";
-
-                ///依照imgeDir取出商品圖片
-                FileStream fs = File.OpenRead(imageDir);//建立對目標路徑的檔案讀取器
-                productImage = Image.FromStream(fs);//將目標圖片取出,存入 Image 變數
-
-                fs.Close();
-
-
-                ///將圖片提供給pictureBox
-                checkProductPictureBox.Image = productImage;
-                ///將商品名稱提供給label
-                lblCheckProductName.Text = productName;
-                ///將商品價格提供給label
-                lblSubtotal.Text = $"{productPrice.ToString()}元";
-
-                ///依照取得的商品類別ID決定飯量選項是否顯示
-                switch (productClass)
+                using (SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString))
                 {
-                    case 1:
-                    case 2:
-                        rbNormalRice.Visible = true;
-                        rbLessRice.Visible = true;
-                        rbNoRice.Visible = true;
-                        break;
-                    case 3:
-                    case 4:
-                        rbNormalRice.Visible = false;
-                        rbLessRice.Visible = false;
-                        rbNoRice.Visible = false;
-                        lblCustomerize.Visible = false;
-                        break;
-                    default: break;
+                    con.Open();
+
+                    //下SQL指令查詢
+                    string strSQL = "SELECT productName,unitPrice,classID,imageName FROM products WHERE productID = @searchID";
+                    using (SqlCommand cmd = new SqlCommand(strSQL, con))
+                    {
+                        cmd.Parameters.AddWithValue("@searchID", productID);
+                        using (SqlDataReader reader = cmd.ExecuteReader())
+                        {
+                            //讀取資料
+                            if (reader.Read())
+                            {
+                                isFound = true;
+                                productName = reader[0].ToString();
+                                productPrice = Convert.ToInt32(reader[1]);
+                                productClass = Convert.ToInt32(reader[2]);
+                                productImage = ImageHelper.LoadProductImage(reader[3].ToString());//讀取圖片(找不到會回傳替代圖)
+                            }
+                        }
+                    }
                 }
             }
-            reader.Close();
-            con.Close();
+            catch (SqlException ex)
+            {
+                MessageBox.Show($"無法讀取商品資料,請確認資料庫連線。\n\n{ex.Message}", "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+
+            ///查詢失敗或查無商品 >> 不能放入購物車
+            if (!isFound)
+            {
+                btnPutIntoCart.Enabled = false;
+                lblCheckProductName.Text = "查無商品資料";
+                return;
+            }
+
+            //把查到的資料顯示在畫面上
+            ///將圖片提供給pictureBox
+            checkProductPictureBox.Image = productImage;
+            ///將商品名稱提供給label
+            lblCheckProductName.Text = productName;
+            ///將商品價格提供給label
+            lblSubtotal.Text = $"{productPrice.ToString()}元";
+
+            ///依照取得的商品類別ID決定飯量選項是否顯示
+            switch (productClass)
+            {
+                case 1:
+                case 2:
+                    rbNormalRice.Visible = true;
+                    rbLessRice.Visible = true;
+                    rbNoRice.Visible = true;
+                    break;
+                case 3:
+                case 4:
+                    rbNormalRice.Visible = false;
+                    rbLessRice.Visible = false;
+                    rbNoRice.Visible = false;
+                    lblCustomerize.Visible = false;
+                    break;
+                default: break;
+            }
 
             showSubTotal();
         }

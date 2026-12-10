@@ -230,10 +230,6 @@ namespace Project_OrderSystem
         private void ibtnNextStatus_Click(object sender, EventArgs e)
         {
             //判斷當前情況,並決定更新 orderStatus 欄位的新值(列舉)
-            ///連線至資料庫
-            SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
-            con.Open();
-
             ///判斷要用哪一條SQL語法去修改 orderStatus 欄位資料
             string strSQL = "";
             int nextStatusSQLParameter = 0;//用處理狀態的列舉來找
@@ -254,15 +250,27 @@ namespace Project_OrderSystem
                     nextStatusSQLParameter = (int)OrderStatus.已取餐;
                     break;
                 default:
-                    con.Close();
-                    return;//跳出整個方法
+                    return;//已取餐/已取消/未選取 >> 不能推進,跳出整個方法
 
             }
-            SqlCommand cmd = new SqlCommand(strSQL, con);
-            cmd.Parameters.AddWithValue("@NextStatus", nextStatusSQLParameter);
-            cmd.Parameters.AddWithValue("@SelectID", selID);
-            cmd.ExecuteNonQuery();
-            con.Close();
+
+            ///連線至資料庫並執行更新
+            try
+            {
+                using (SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString))
+                using (SqlCommand cmd = new SqlCommand(strSQL, con))
+                {
+                    con.Open();
+                    cmd.Parameters.AddWithValue("@NextStatus", nextStatusSQLParameter);
+                    cmd.Parameters.AddWithValue("@SelectID", selID);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            catch (SqlException ex)
+            {
+                MessageBox.Show($"訂單狀態更新失敗,請確認資料庫連線。\n\n{ex.Message}", "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
 
             //用目前查詢條件重新讀取列表,並選回剛才操作的訂單
             refreshOrdersAndReselect(selID);
@@ -304,19 +312,27 @@ namespace Project_OrderSystem
                 return;
             }
 
-            ///連線至資料庫
-            SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
-            con.Open();
-
-            ///判斷要用哪一條SQL語法去修改 orderStatus 欄位資料
+            ///修改 orderStatus 欄位為「已取消」
             string strSQL = "UPDATE orders SET orderStatus = @CancelStatus WHERE orderID = @SelectID;";
             int cancelStatusSQLParameter = (int)OrderStatus.已取消;
 
-            SqlCommand cmd = new SqlCommand(strSQL, con);
-            cmd.Parameters.AddWithValue("@CancelStatus", cancelStatusSQLParameter);
-            cmd.Parameters.AddWithValue("@SelectID", selID);
-            cmd.ExecuteNonQuery();
-            con.Close();
+            ///連線至資料庫並執行更新
+            try
+            {
+                using (SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString))
+                using (SqlCommand cmd = new SqlCommand(strSQL, con))
+                {
+                    con.Open();
+                    cmd.Parameters.AddWithValue("@CancelStatus", cancelStatusSQLParameter);
+                    cmd.Parameters.AddWithValue("@SelectID", selID);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            catch (SqlException ex)
+            {
+                MessageBox.Show($"取消訂單失敗,請確認資料庫連線。\n\n{ex.Message}", "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
 
             //用目前查詢條件重新讀取列表,並選回剛才操作的訂單
             refreshOrdersAndReselect(selID);
@@ -328,10 +344,9 @@ namespace Project_OrderSystem
             //先解除 Selection_Changed 的事件綁定
             dgvOrders.SelectionChanged -= dgvOrders_SelectionChanged;
 
-            ///連線到指定資料庫
+            ///連線到指定資料庫(SqlDataAdapter.Fill 會自動開啟與關閉連線)
             GlobalVariable.strDBConnectionString = scsb.ConnectionString.ToString();
             SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
-            con.Open();
 
             ///下SQL指令      ID搜尋/處理狀態搜尋/時間區段搜尋
             string strSQL = @"SELECT orderID 訂單編號,totalPrice 訂單總價, FORMAT(orderTime,'yyyy/MM/dd HH:mm') 訂購時間,
@@ -371,10 +386,23 @@ namespace Project_OrderSystem
             ///strSQL接上WHERE條件與排序(新訂單在上),再交給 SelectCommand 執行
             sd.SelectCommand.CommandText = strSQL + whereClause + " ORDER BY orderTime DESC;";
 
-            DataTable dt = new DataTable();
-            sd.Fill(dt);
-            dgvOrders.DataSource = dt; //此時不會觸發 Selection_Changed 事件
-            con.Close();
+            try
+            {
+                DataTable dt = new DataTable();
+                sd.Fill(dt);
+                dgvOrders.DataSource = dt; //此時不會觸發 Selection_Changed 事件
+            }
+            catch (SqlException ex)
+            {
+                ///讀取失敗 >> 保留畫面上原本的列表
+                MessageBox.Show($"讀取訂單失敗,請確認資料庫連線。\n\n{ex.Message}", "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                ///無論成功或失敗都釋放連線與 adapter
+                sd.Dispose();
+                con.Dispose();
+            }
 
             //再掛回
             dgvOrders.SelectionChanged += dgvOrders_SelectionChanged;
@@ -466,10 +494,6 @@ namespace Project_OrderSystem
         void loadOrderDetails(int inputOrderID)
         {
             //憑selID去DB取回對應OrderDetail資料
-            ///連線至資料庫
-            SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
-            con.Open();
-
             ///客製欄位存的是飯量列舉值(RiceAmount),轉成文字顯示;NULL 代表無客製(單點/小菜)
             string strSQL = @"SELECT products.productName 品項, orderDetails.quantity 數量,
                 CASE orderDetails.customizeDetail
@@ -481,11 +505,22 @@ namespace Project_OrderSystem
                 orderDetails.subTotal 小計
             FROM orderDetails JOIN products ON orderDetails.productID = products.productID
             WHERE orderDetails.orderID = @SearchID";
-            SqlDataAdapter sd = new SqlDataAdapter(strSQL, con);
-            sd.SelectCommand.Parameters.AddWithValue("@SearchID", inputOrderID);
             DataTable dt = new DataTable();
-            sd.Fill(dt);
-            ///dgv顯示
+            try
+            {
+                ///連線至資料庫(SqlDataAdapter.Fill 會自動開啟與關閉連線)
+                using (SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString))
+                using (SqlDataAdapter sd = new SqlDataAdapter(strSQL, con))
+                {
+                    sd.SelectCommand.Parameters.AddWithValue("@SearchID", inputOrderID);
+                    sd.Fill(dt);
+                }
+            }
+            catch (SqlException ex)
+            {
+                MessageBox.Show($"讀取訂單明細失敗,請確認資料庫連線。\n\n{ex.Message}", "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            ///dgv顯示(讀取失敗時為空白)
             dgvOrderDetails.DataSource = dt;
             ///訂單編號label
             lblOrderID.Text = $"訂單編號 : {inputOrderID}";
@@ -493,9 +528,6 @@ namespace Project_OrderSystem
             lblOrderTotal.Text = $"訂單總價 : {orderTotal}";
             ///處理狀態
             lblOrderStatus.Text = $"處理狀態 : {orderStatus}";
-
-            //關閉資料庫連線
-            con.Close();
 
 
             // 狀態推進按鈕文字更新(下一階段為何)
