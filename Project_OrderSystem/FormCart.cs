@@ -254,44 +254,58 @@ namespace Project_OrderSystem
                 scsb.IntegratedSecurity = true;
                 //建立資料庫連線字串
                 GlobalVariable.strDBConnectionString = scsb.ConnectionString.ToString();
-                //連線至資料庫
-                SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
-                con.Open();
-                //建立SQL語法
-                ///將資料寫入orders表,並取回orderID
-                string strSQL = "INSERT INTO orders (totalPrice,orderStatus,orderTime) VALUES (@insertPrice ,@insertStatus, GETDATE()) ; SELECT SCOPE_IDENTITY()";
-
-                SqlCommand cmd = new SqlCommand(strSQL, con);
-                cmd.Parameters.AddWithValue("@insertPrice", totalPrice);
-                cmd.Parameters.AddWithValue("@insertStatus", Convert.ToInt32(OrderStatus.審核中));
-
-                ///取得傳入orders表單中的建立的orderID
-                int orderID = Convert.ToInt32(cmd.ExecuteScalar());
-
-                ///再利用orderID把購物車各品項資料寫進orderDetails表
-                foreach (CartItem item in cart)
+                int orderID = 0;//新訂單編號
+                try
                 {
-                    strSQL = "INSERT INTO orderDetails (orderID,productID,unitPrice,quantity,discount,subTotal,customizeDetail) VALUES (@insertOrderID,@insertProductID,@insertUnitPrice,@insertQuantity,1,@insertSubTotal,@insertCustomizeDetail);";//discount 暫時都傳1
-                    SqlCommand detailCmd = new SqlCommand(strSQL, con);
-                    detailCmd.Parameters.AddWithValue("@insertOrderID", orderID);
-                    detailCmd.Parameters.AddWithValue("@insertProductID", item.productID);
-                    detailCmd.Parameters.AddWithValue("@insertUnitPrice", item.unitPrice);
-                    detailCmd.Parameters.AddWithValue("@insertQuantity", item.quantity);
-                    detailCmd.Parameters.AddWithValue("@insertSubTotal", item.subTotal);
-                    ////飯量null處理
-                    if (item.riceAmount == null)
+                    //連線至資料庫(using 區塊結束會自動關閉連線)
+                    using (SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString))
                     {
-                        detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", DBNull.Value);//如果客製化為null,就寫入null
-                    }
-                    else
-                    {
-                        detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", (int)item.riceAmount);
-                    }
+                        con.Open();
+                        //建立SQL語法
+                        ///將資料寫入orders表,並取回orderID
+                        string strSQL = "INSERT INTO orders (totalPrice,orderStatus,orderTime) VALUES (@insertPrice ,@insertStatus, GETDATE()) ; SELECT SCOPE_IDENTITY()";
 
-                    detailCmd.ExecuteNonQuery();//執行SQL
+                        using (SqlCommand cmd = new SqlCommand(strSQL, con))
+                        {
+                            cmd.Parameters.AddWithValue("@insertPrice", totalPrice);
+                            cmd.Parameters.AddWithValue("@insertStatus", Convert.ToInt32(OrderStatus.審核中));
+
+                            ///取得傳入orders表單中的建立的orderID
+                            orderID = Convert.ToInt32(cmd.ExecuteScalar());
+                        }
+
+                        ///再利用orderID把購物車各品項資料寫進orderDetails表
+                        foreach (CartItem item in cart)
+                        {
+                            strSQL = "INSERT INTO orderDetails (orderID,productID,unitPrice,quantity,discount,subTotal,customizeDetail) VALUES (@insertOrderID,@insertProductID,@insertUnitPrice,@insertQuantity,1,@insertSubTotal,@insertCustomizeDetail);";//discount 暫時都傳1
+                            using (SqlCommand detailCmd = new SqlCommand(strSQL, con))
+                            {
+                                detailCmd.Parameters.AddWithValue("@insertOrderID", orderID);
+                                detailCmd.Parameters.AddWithValue("@insertProductID", item.productID);
+                                detailCmd.Parameters.AddWithValue("@insertUnitPrice", item.unitPrice);
+                                detailCmd.Parameters.AddWithValue("@insertQuantity", item.quantity);
+                                detailCmd.Parameters.AddWithValue("@insertSubTotal", item.subTotal);
+                                ////飯量null處理
+                                if (item.riceAmount == null)
+                                {
+                                    detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", DBNull.Value);//如果客製化為null,就寫入null
+                                }
+                                else
+                                {
+                                    detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", (int)item.riceAmount);
+                                }
+
+                                detailCmd.ExecuteNonQuery();//執行SQL
+                            }
+                        }
+                    }
                 }
-                //關閉資料庫連線
-                con.Close();
+                catch (SqlException ex)
+                {
+                    //送出失敗 >> 保留購物車內容,讓顧客可以再送一次
+                    MessageBox.Show($"訂單送出失敗,購物車內容已保留,請稍後再試。\n\n{ex.Message}", "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
                 //印出訂單資訊
                 // 組訂單明細字串
                 string orderSummary = $" 訂單送出成功！\n";

@@ -70,38 +70,38 @@ namespace Project_OrderSystem
             GlobalVariable.strDBConnectionString = scsb.ConnectionString.ToString();
             
 
-            //連線至資料庫
-            ///用資料庫字串連線至DB
-            SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString);
-            con.Open();
-
-            ///下指令
-            string SQLStr = "SELECT * FROM products;";
-            SqlCommand cmd = new SqlCommand(SQLStr, con);
-
-            ///讀取資料
-            SqlDataReader reader = cmd.ExecuteReader();//進DB取得資料,並回傳一個 SqlDataReader 物件
-            int count = 0;
-            while (reader.Read()) 
+            //連線至資料庫讀取商品
+            ///using:區塊結束(包含發生錯誤時)會自動關閉連線與 reader
+            try
             {
-                //把取出的資料加進集合
-                listID.Add(Convert.ToInt32(reader["productID"]));
-                listProductName.Add(Convert.ToString(reader["productName"]));
-                listProductPrice.Add(Convert.ToInt32(reader["unitPrice"]));
-                listProductClass.Add(Convert.ToInt32(reader["classID"]));
-                string imageName = Convert.ToString(reader["imageName"]);//取得各資料圖檔名稱
-                string completedImageDir = $"{GlobalVariable.imageDir}\\{imageName}"; //組成圖檔路徑
-                Console.WriteLine(completedImageDir);//檢查路徑名稱
-                FileStream fs = File.OpenRead(completedImageDir);//建立對目標路徑的檔案讀取器
-                Image productImageFile = Image.FromStream(fs);//將目標圖片取出,存入 Image 變數
-                listProductImage.Add(productImageFile);//把取出圖片存進 listProductImage
-                fs.Close();
-                count++;
+                using (SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString))
+                {
+                    con.Open();
+
+                    ///下指令
+                    string SQLStr = "SELECT * FROM products;";
+                    using (SqlCommand cmd = new SqlCommand(SQLStr, con))
+                    using (SqlDataReader reader = cmd.ExecuteReader())//進DB取得資料,並回傳一個 SqlDataReader 物件
+                    {
+                        ///讀取資料
+                        while (reader.Read())
+                        {
+                            //把取出的資料加進集合
+                            listID.Add(Convert.ToInt32(reader["productID"]));
+                            listProductName.Add(Convert.ToString(reader["productName"]));
+                            listProductPrice.Add(Convert.ToInt32(reader["unitPrice"]));
+                            listProductClass.Add(Convert.ToInt32(reader["classID"]));
+                            string imageName = Convert.ToString(reader["imageName"]);//取得各資料圖檔名稱
+                            listProductImage.Add(ImageHelper.LoadProductImage(imageName));//讀取圖片(找不到會回傳替代圖)
+                        }
+                    }
+                }
             }
-            Console.WriteLine($"共有{count}筆資料");
-            Console.WriteLine($"圖片list有{listProductImage.Count}筆資料");
-            reader.Close();
-            con.Close();
+            catch (SqlException ex)
+            {
+                MessageBox.Show($"無法讀取菜單,請確認資料庫連線。\n\n{ex.Message}", "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return; //讀取失敗就不產生商品卡片
+            }
 
 
             //產生產品按鈕
