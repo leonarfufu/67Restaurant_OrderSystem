@@ -261,42 +261,51 @@ namespace Project_OrderSystem
                     using (SqlConnection con = new SqlConnection(GlobalVariable.strDBConnectionString))
                     {
                         con.Open();
-                        //建立SQL語法
-                        ///將資料寫入orders表,並取回orderID
-                        string strSQL = "INSERT INTO orders (totalPrice,orderStatus,orderTime) VALUES (@insertPrice ,@insertStatus, GETDATE()) ; SELECT SCOPE_IDENTITY()";
 
-                        using (SqlCommand cmd = new SqlCommand(strSQL, con))
+                        //開始交易(Transaction):訂單與所有明細要嘛全部寫入,要嘛全部不寫入
+                        ///中途任何一句SQL失敗 >> 還沒Commit就離開using,交易會自動Rollback(撤銷已寫入的部分)
+                        using (SqlTransaction tran = con.BeginTransaction())
                         {
-                            cmd.Parameters.AddWithValue("@insertPrice", totalPrice);
-                            cmd.Parameters.AddWithValue("@insertStatus", Convert.ToInt32(OrderStatus.審核中));
+                            //建立SQL語法
+                            ///將資料寫入orders表,並取回orderID
+                            string strSQL = "INSERT INTO orders (totalPrice,orderStatus,orderTime) VALUES (@insertPrice ,@insertStatus, GETDATE()) ; SELECT SCOPE_IDENTITY()";
 
-                            ///取得傳入orders表單中的建立的orderID
-                            orderID = Convert.ToInt32(cmd.ExecuteScalar());
-                        }
-
-                        ///再利用orderID把購物車各品項資料寫進orderDetails表
-                        foreach (CartItem item in cart)
-                        {
-                            strSQL = "INSERT INTO orderDetails (orderID,productID,unitPrice,quantity,discount,subTotal,customizeDetail) VALUES (@insertOrderID,@insertProductID,@insertUnitPrice,@insertQuantity,1,@insertSubTotal,@insertCustomizeDetail);";//discount 暫時都傳1
-                            using (SqlCommand detailCmd = new SqlCommand(strSQL, con))
+                            using (SqlCommand cmd = new SqlCommand(strSQL, con, tran))//第三個參數:這句SQL屬於tran這筆交易
                             {
-                                detailCmd.Parameters.AddWithValue("@insertOrderID", orderID);
-                                detailCmd.Parameters.AddWithValue("@insertProductID", item.productID);
-                                detailCmd.Parameters.AddWithValue("@insertUnitPrice", item.unitPrice);
-                                detailCmd.Parameters.AddWithValue("@insertQuantity", item.quantity);
-                                detailCmd.Parameters.AddWithValue("@insertSubTotal", item.subTotal);
-                                ////飯量null處理
-                                if (item.riceAmount == null)
-                                {
-                                    detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", DBNull.Value);//如果客製化為null,就寫入null
-                                }
-                                else
-                                {
-                                    detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", (int)item.riceAmount);
-                                }
+                                cmd.Parameters.AddWithValue("@insertPrice", totalPrice);
+                                cmd.Parameters.AddWithValue("@insertStatus", Convert.ToInt32(OrderStatus.審核中));
 
-                                detailCmd.ExecuteNonQuery();//執行SQL
+                                ///取得傳入orders表單中的建立的orderID
+                                orderID = Convert.ToInt32(cmd.ExecuteScalar());
                             }
+
+                            ///再利用orderID把購物車各品項資料寫進orderDetails表
+                            foreach (CartItem item in cart)
+                            {
+                                strSQL = "INSERT INTO orderDetails (orderID,productID,unitPrice,quantity,discount,subTotal,customizeDetail) VALUES (@insertOrderID,@insertProductID,@insertUnitPrice,@insertQuantity,1,@insertSubTotal,@insertCustomizeDetail);";//discount 暫時都傳1
+                                using (SqlCommand detailCmd = new SqlCommand(strSQL, con, tran))
+                                {
+                                    detailCmd.Parameters.AddWithValue("@insertOrderID", orderID);
+                                    detailCmd.Parameters.AddWithValue("@insertProductID", item.productID);
+                                    detailCmd.Parameters.AddWithValue("@insertUnitPrice", item.unitPrice);
+                                    detailCmd.Parameters.AddWithValue("@insertQuantity", item.quantity);
+                                    detailCmd.Parameters.AddWithValue("@insertSubTotal", item.subTotal);
+                                    ////飯量null處理
+                                    if (item.riceAmount == null)
+                                    {
+                                        detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", DBNull.Value);//如果客製化為null,就寫入null
+                                    }
+                                    else
+                                    {
+                                        detailCmd.Parameters.AddWithValue("@insertCustomizeDetail", (int)item.riceAmount);
+                                    }
+
+                                    detailCmd.ExecuteNonQuery();//執行SQL
+                                }
+                            }
+
+                            //訂單與明細都寫入成功 >> 確認交易,正式存進資料庫
+                            tran.Commit();
                         }
                     }
                 }
