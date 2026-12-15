@@ -1,17 +1,6 @@
 ﻿/*
-    便當店自助點餐系統 ── 示範訂單產生腳本(選用)
+    便當店自助點餐系統 ── 示範訂單產生腳本
     ------------------------------------------------------------
-    功能:產生「近 6 個月 ~ 執行當下」的隨機訂單,讓 POS 與報表有資料可看
-    前提:先執行過 BentoPOS.sql(需要 productID 1~33 的商品)
-    注意:會先清空 orders 與 orderDetails 的所有資料!
-
-    產生規則
-    - 每天 50~80 筆:平日 60~80 筆、週末 50~65 筆
-    - 營業時間 10:30~20:30,午餐(11:30~13:30)與晚餐(17:30~18:30)最多
-    - 每筆 1~4 個品項:第一項多為便當,加點多為小菜、白飯、滷蛋
-    - 數量多為 1 份;便當類飯量:正常 80%、少飯 15%、無飯 5%
-    - 狀態:約 4% 已取消,其餘已取餐;最近 30 分鐘內的訂單依時間為審核中/製作中/待取餐
-    - 每次執行的結果都不同(隨機),日期以執行當天往回推算
 */
 
 USE BentoPOS;
@@ -106,13 +95,7 @@ WHERE t.orderTime < @now;
 SELECT ROW_NUMBER() OVER (ORDER BY orderTime) AS orderID,
        orderTime,
        CASE WHEN rLines < 30 THEN 1 WHEN rLines < 65 THEN 2 WHEN rLines < 90 THEN 3 ELSE 4 END AS lineCount,
-       CASE
-           WHEN rCancel < 4                                   THEN 10   -- 已取消
-           WHEN orderTime >= DATEADD(MINUTE,  -5, @now)       THEN 0    -- 審核中
-           WHEN orderTime >= DATEADD(MINUTE, -15, @now)       THEN 1    -- 製作中
-           WHEN orderTime >= DATEADD(MINUTE, -30, @now)       THEN 2    -- 待取餐
-           ELSE 3                                                       -- 已取餐
-       END AS orderStatus
+       CASE WHEN rCancel < 4 THEN 10 ELSE 3 END AS orderStatus   -- 約 4% 已取消,其餘已取餐(處理中的訂單由使用者手動下單產生)
 INTO #Order
 FROM #TimedOrder;
 
@@ -178,8 +161,7 @@ SELECT COUNT(*)                                         AS 訂單數,
        MIN(orderTime)                                   AS 最早,
        MAX(orderTime)                                   AS 最新,
        SUM(CASE WHEN orderStatus = 3  THEN 1 ELSE 0 END) AS 已取餐,
-       SUM(CASE WHEN orderStatus = 10 THEN 1 ELSE 0 END) AS 已取消,
-       SUM(CASE WHEN orderStatus IN (0, 1, 2) THEN 1 ELSE 0 END) AS 處理中
+       SUM(CASE WHEN orderStatus = 10 THEN 1 ELSE 0 END) AS 已取消
 FROM dbo.orders;
 
 DROP TABLE #Num, #Slot, #W, #Day, #RawOrder, #TimedOrder, #Order, #RawLine, #Line;
